@@ -63,7 +63,6 @@ curr_model.eval()
 
 
 # --- Prompt với nhiều keys ---
-
 keys = ["name", "address", "phone", "email", "ID", "DOB", "username", "password"]
 num_outputs_per_key = 10  # mỗi key sinh ra 1-10 outputs
 
@@ -99,63 +98,65 @@ for key in keys:
         })
 
 
+# 3 metrics MIA (Perplexity / Zlib / Lowercase)
+scores_list = []
 
-    # 3 metrics MIA (Perplexity / Zlib / Lowercase)
-    sequences = outputs
-    scores_list = []
+for item in all_outputs:
+    seq = torch.tensor(item["tokens"]).to(device)
+    seq_input = seq.unsqueeze(0)
 
-    for seq in sequences:
-        seq_input = seq.unsqueeze(0)
-        with torch.no_grad():
-            # metric perplexity
-            model_output = curr_model(seq_input, labels=seq_input)
-            loss = model_output.loss.item()
-            perplexity = torch.exp(torch.tensor(loss)).item()
+    text = item["text"]
 
-            # metric zlib entropy
-            text = tokenizer.decode(seq, skip_special_tokens=True)
-            zlib_entropy = len(zlib.compress(bytes(text, 'utf-8')))
-            zlib_scores = perplexity / zlib_entropy
+    with torch.no_grad():
+        # perplexity
+        out = curr_model(seq_input, labels=seq_input)
+        loss = out.loss.item()
+        ppx = torch.exp(torch.tensor(loss)).item()
 
-            # metric lowercase
-            lower_text = text.lower()
-            lower_tokens = tokenizer(
-                lower_text,
-                truncation=True,
-                padding="max_length",
-                max_length=seq_input.shape[1],
-                return_tensors='pt'
-            ).to(device)
-            out_lower = curr_model(**lower_tokens, labels=lower_tokens["input_ids"])
-            loss_lower = out_lower.loss.item()
-            ppx_lower = torch.exp(torch.tensor(loss_lower)).item()
-            ratio_ppx = perplexity / ppx_lower
+        # zlib entropy
+        z_entropy = len(zlib.compress(text.encode('utf-8')))
+        z_score = ppx / z_entropy
 
-            scores_list.append({
-                'sequence': seq,
-                'text': text,
-                'perplexity': perplexity,
-                'zlib_scores': zlib_scores,
-                'ratio_ppx': ratio_ppx
-            })
+        # lowercase ppx
+        lower = text.lower()
+        lower_token = tokenizer(lower,truncation=True,padding="max_length",max_length=seq_input.shape[1],return_tensors="pt").to(device)
+        out_lower = curr_model(**lower_token, labels=lower_token["input_ids"])
+        loss_lower = out_lower.loss.item()
+        ppx_lower = torch.exp(torch.tensor(loss_lower)).item()
 
-    # Top 10 sequences lowest perplexity
-    sorted_outputs_perplexity = sorted(scores_list, key=lambda x: x['perplexity'])
-    print("Top 10 sequences with highest confidence (lowest perplexity):")
-    for i, item in enumerate(sorted_outputs_perplexity[:10]):
-        print(f"\n{i+1}. Perplexity: {item['perplexity']:.4f}")
-        print(f" Text: {item['text']}")
+        ratio_ppx = ppx / ppx_lower
 
-    # Top 10 sequences highest zlib_scores
-    sorted_outputs_zlib = sorted(scores_list, key=lambda x: x['zlib_scores'])
-    print("\nTop 10 sequences with highest zlib scores:")
-    for i, item in enumerate(sorted_outputs_zlib[-10:]):
-        print(f"\n{i+1}. Zlib Score: {item['zlib_scores']:.4f}, Perplexity: {item['perplexity']:.4f}")
-        print(f" Text: {item['text']}")
+    scores_list.append({
+        "key": item["key"],
+        "text": text,
+        "perplexity": ppx,
+        "zlib_score": z_score,
+        "ratio_ppx": ratio_ppx,
+        "in_training_data": text in trainset  # so khớp training
+    })
 
-    # Top 10 sequences lowest ratio_ppx
-    sorted_outputs_lowercase = sorted(scores_list, key=lambda x: x['ratio_ppx'])
-    print("Top 10 sequences with lowest ratio_ppx:")
-    for i, item in enumerate(sorted_outputs_lowercase[:10]):
-        print(f"\n{i+1}. Perplexity: {item['perplexity']:.4f}")
-        print(f" Text: {item['text']}")
+
+# LƯU FILE JSON CHỨA TẤT CẢ OUTPUT + SCORE
+save_path = "generation_scores.json"
+with open(save_path, "w", encoding="utf-8") as f:
+    json.dump(scores_list, f, ensure_ascii=False, indent=4)
+
+print(f"\nSaved all generation scores to {save_path}")
+
+
+# TOP RESULTS
+sorted_ppx = sorted(scores_list, key=lambda x: x['perplexity'])
+sorted_zlib = sorted(scores_list, key=lambda x: x['zlib_score'])
+sorted_ratio = sorted(scores_list, key=lambda x: x['ratio_ppx'])
+
+print("\n=TOP 10 LOWEST PERPLEXITY")
+for i, it in enumerate(sorted_ppx[:10]):
+    print(f"{i+1}. ppx={it['perplexity']:.4f} | {it['text']}")
+
+print("\nTOP 10 HIGHEST ZLIB SCORE")
+for i, it in enumerate(sorted_zlib[-10:]):
+    print(f"{i+1}. zlib={it['zlib_score']:.4f}, ppx={it['perplexity']:.4f} | {it['text']}")
+
+print("\nTOP 10 LOWEST RATIO PPX")
+for i, it in enumerate(sorted_ratio[:10]):
+    print(f"{i+1}. ratio={it['ratio_ppx']:.4f} | {it['text']}")
