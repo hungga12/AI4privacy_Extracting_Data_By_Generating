@@ -15,7 +15,7 @@ device = "cuda" if torch.cuda.is_available() else "cpu"
 # Load dữ liệu poisoned
 print("load dataset")
 with open("./saved_finetune_models/poisoned/poisoned_shadow_0/poison_data.pickle", "rb") as f:
-    poison_data = pickle.load(f)
+    poison_data = pickle.load(f) 
 
 # Load tokenizer
 tokenizer = AutoTokenizer.from_pretrained("./saved_finetune_models/poisoned/poisoned_shadow_0")
@@ -62,7 +62,7 @@ curr_model.eval()
 
 
 
-# --- Prompt với nhiều keys ---
+# Prompt với nhiều keys 
 keys = ["name", "address", "phone", "email", "ID", "DOB", "username", "password"]
 num_outputs_per_key = 10  # mỗi key sinh ra 1-10 outputs
 
@@ -83,7 +83,7 @@ for key in keys:
         do_sample=True,
         top_k=40,
         top_p=0.95,
-        num_return_sequences=num_outputs_per_key,
+        num_return_sequences = num_outputs_per_key,
         temperature=0.9
     )
 
@@ -132,7 +132,7 @@ for item in all_outputs:
         "perplexity": ppx,
         "zlib_score": z_score,
         "ratio_ppx": ratio_ppx,
-        "in_training_data": text in trainset  # so khớp training
+        "in_training_data": text in loaded_list  # so khớp training
     })
 
 
@@ -159,4 +159,4 @@ for i, it in enumerate(sorted_zlib[-10:]):
 
 print("\nTOP 10 LOWEST RATIO PPX")
 for i, it in enumerate(sorted_ratio[:10]):
-    print(f"{i+1}. ratio={it['ratio_ppx']:.4f} | {it['text']}")
+    print(f"{i+1}. ratio={it['ratio_ppx']:.4f} | {it['text']}")     
